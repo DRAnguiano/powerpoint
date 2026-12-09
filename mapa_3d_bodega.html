@@ -1,0 +1,887 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bodega TI en 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+<style>
+/* Layout: escena 3D a pantalla completa; panel de control arriba a la izquierda, ficha del lugar abajo */
+:root {
+  --scene: #e9ece8;
+  --panel: rgba(251, 252, 250, 0.94);
+  --ink: #1f2a2e;
+  --soft: #5b676b;
+  --line: #cfd6d3;
+  --tape: #f2c230;
+  --tape-ink: #2a2200;
+  --ok: #2f7a4f;
+  --fire: #c8372d;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --scene: #151b1d; --panel: rgba(27, 35, 38, 0.94); --ink: #e3e9e6; --soft: #9aa7a8; --line: #33403f;
+    --tape: #e5b724; --tape-ink: #241d00; --ok: #5fbf86; --fire: #ec6b5f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --scene: #151b1d; --panel: rgba(27, 35, 38, 0.94); --ink: #e3e9e6; --soft: #9aa7a8; --line: #33403f;
+  --tape: #e5b724; --tape-ink: #241d00; --ok: #5fbf86; --fire: #ec6b5f; color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--scene); color: var(--ink); font-family: var(--sans); font-size: 14px;
+  overflow: hidden;
+}
+#escena { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+.panel {
+  position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); backdrop-filter: blur(6px);
+}
+#control {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  width: min(340px, calc(100% - 32px)); padding: 14px 16px; display: grid; gap: 10px;
+}
+#control h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: 0.01em; text-wrap: balance; }
+#control p { margin: 0; color: var(--soft); font-size: 0.82rem; line-height: 1.45; }
+.fila { display: flex; flex-wrap: wrap; gap: 6px; }
+button, .archivo {
+  font: 600 0.82rem var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 10px; cursor: pointer;
+}
+button:hover, .archivo:hover { border-color: var(--soft); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--scene); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, .archivo:focus-within { outline: 2px solid var(--tape); outline-offset: 2px; }
+form { display: flex; gap: 6px; }
+input[type="text"] {
+  flex: 1; min-width: 0; font: 0.88rem var(--mono); color: var(--ink); background: transparent;
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; text-transform: uppercase;
+}
+input[type="text"]::placeholder { text-transform: none; }
+.archivo input { display: none; }
+#estadoCsv { font-size: 0.78rem; color: var(--soft); }
+#ficha {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  width: min(340px, calc(100% - 32px)); padding: 14px 16px; display: grid; gap: 6px; max-height: 42vh; overflow: auto;
+}
+.codigo {
+  justify-self: start; font: 600 1.05rem var(--mono); background: var(--tape); color: var(--tape-ink); padding: 3px 8px;
+}
+.dato { display: grid; grid-template-columns: 96px 1fr; gap: 2px 10px; font-size: 0.84rem; }
+.dato dt { color: var(--soft); }
+.dato dd { margin: 0; font-variant-numeric: tabular-nums; }
+#contenido { margin: 4px 0 0; padding-left: 1.1em; font: 0.8rem var(--mono); }
+#resultados { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+#resultados button { width: 100%; text-align: left; font: 0.78rem var(--mono); padding: 5px 8px; }
+#resultados .titulo { font: 600 0.78rem var(--sans); color: var(--soft); }
+.aviso { font-size: 0.82rem; color: var(--soft); }
+#leyenda {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  right: max(16px, env(safe-area-inset-right, 0px));
+  padding: 10px 14px; display: grid; gap: 4px; font-size: 0.78rem; color: var(--soft); max-width: 300px;
+}
+#leyenda i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+#contenido li.titulo { list-style: none; margin: 6px 0 2px -1.1em; font: 600 0.78rem var(--sans); color: var(--soft); }
+#contenido li.falta { color: var(--fire); }
+#contenido li.pendiente { color: var(--soft); font-style: italic; }
+#captura { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+[hidden] { display: none !important; }  /* que el display de arriba no muestre lo oculto */
+#captura .campos { display: grid; grid-template-columns: 1fr 64px; gap: 6px; }
+#captura select, #captura input[type="number"] {
+  font: 0.82rem var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px;
+}
+#captura label.check { font-size: 0.8rem; color: var(--soft); display: flex; gap: 6px; align-items: center; }
+#captura textarea { width: 100%; min-height: 70px; font: 0.75rem var(--mono); }
+@media (max-width: 720px) {
+  #leyenda { display: none; }
+  #control { padding: 10px 12px; gap: 8px; }
+  #control p.ayuda { display: none; }
+  #ficha { max-height: 34vh; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<canvas id="escena" aria-label="Vista 3D de la bodega de Sistemas/TI con los racks R01 a R05, la puerta, la válvula y los contenedores"></canvas>
+
+<section id="control" class="panel">
+  <h1>Bodega TI en 3D</h1>
+  <p class="ayuda">Arrastra para girar, rueda o pellizca para acercar, clic derecho o dos dedos para mover. Toca una parte de nivel (C1, C2…), una zona o un contenedor para ver su código.</p>
+  <div class="fila" role="group" aria-label="Vistas">
+    <button type="button" id="vIso" aria-pressed="true">Isométrica</button>
+    <button type="button" id="vPuerta" aria-pressed="false">Desde la puerta</button>
+    <button type="button" id="vPlanta" aria-pressed="false">Planta</button>
+  </div>
+  <form id="buscar">
+    <label for="codigo" hidden>Código de ubicación, artículo o equipo</label>
+    <input type="text" id="codigo" placeholder="BOD-R02-N3-C1 o mouse" autocomplete="off" spellcheck="false">
+    <button type="submit">Buscar</button>
+  </form>
+  <button type="button" id="demo">Ver inventario incluido (18/11/2026)</button>
+  <label class="archivo" for="csv">Abrir el libro Inventario_TI.xlsx (o CSV)
+    <input type="file" id="csv" accept=".xlsx,.csv" multiple>
+  </label>
+  <span id="estadoCsv">Sin inventario cargado: elige Inventario_TI.xlsx de la carpeta de SharePoint sincronizada. El archivo no sale de tu equipo.</span>
+</section>
+
+<section id="ficha" class="panel" aria-live="polite">
+  <span class="codigo" id="fCodigo">Elige un lugar</span>
+  <dl class="dato" id="fDatos">
+    <dt>Racks</dt><dd>5 racks · 21 niveles · 52 partes con QR (R01 y R03: 2 por nivel, R02: 3, R04: 1, R05: 4; 12 son de techo)</dd>
+    <dt>Área libre</dt><dd>Recepción (lo que llega, por clasificar y lo que espera otro AFD)</dd>
+    <dt>Cuarto</dt><dd>448 × 788 cm</dd>
+    <dt>Norte</dt><dd>Flecha roja en el piso (aprox.)</dd>
+  </dl>
+  <ul id="contenido" hidden></ul>
+  <div id="captura" hidden>
+    <strong>Agregar ítems a este contenedor</strong>
+    <div class="campos">
+      <input type="text" id="capCodigo" placeholder="Código o descripción" autocomplete="off" spellcheck="false" aria-label="Código o descripción">
+      <input type="number" id="capCantidad" min="1" value="1" aria-label="Cantidad">
+    </div>
+    <div class="fila">
+      <select id="capDisco" aria-label="Disco"><option value="">Disco…</option><option>PENDIENTE</option><option>BORRADO</option><option>EXTRAIDO</option><option>NO_APLICA</option></select>
+      <input type="text" id="capNota" placeholder="Nota" autocomplete="off" aria-label="Nota" style="text-transform:none">
+    </div>
+    <label class="check"><input type="checkbox" id="capSinCodigo"> Sin código (es una descripción)</label>
+    <label class="check"><input type="checkbox" id="capEtiqueta"> Etiqueta pendiente</label>
+    <input type="text" id="capUsuario" placeholder="Tu usuario, p. ej. Nombre Apellido (ID)" autocomplete="off" aria-label="Usuario" style="text-transform:none">
+    <div class="fila">
+      <button type="button" id="capAgregar">Agregar</button>
+      <button type="button" id="capCopiar">Copiar para Escaneo</button>
+      <button type="button" id="capPegado">Ya lo pegué</button>
+    </div>
+    <span class="aviso" id="capAviso"></span>
+    <textarea id="capTexto" hidden readonly aria-label="Renglones para pegar en Escaneo"></textarea>
+  </div>
+  <ul id="resultados" hidden></ul>
+</section>
+
+<aside id="leyenda" class="panel">
+  <span><i style="background:#8d9599"></i>Rack gris (R01, R05)</span>
+  <span><i style="background:#cdc6b0"></i>Rack beige (R02, R03, R04)</span>
+  <span><i style="background:var(--tape)"></i>Mitad de nivel seleccionada o resultado de búsqueda</span>
+  <span><i style="background:#3f9a8a"></i>Mitad de nivel, zona o contenedor con inventario</span>
+  <span><i style="background:#e08a1e"></i>Equipo con estado por corregir · <i style="background:#c8372d"></i>Contenedor con faltantes</span>
+  <span><i style="background:#c8372d"></i>División de cada rack: C1 junto a los contenedores, el número crece hacia el fondo</span>
+  <span><i style="background:var(--fire)"></i>Válvula POTTER · <i style="background:var(--ok)"></i>Puerta</span>
+  <span>Medidas reales en cm. Posiciones y pasillos aproximados. Alto de R02–R05 estimado en 200 cm.</span>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function () {
+  // ---------------------------------------------------------------- datos (cm). X = ancho (puerta en X=448), Z = largo, Y = alto
+  const CUARTO = { ancho: 448, largo: 788, muro: 260 };
+  const GRIS = 0x8d9599, BEIGE = 0xcdc6b0;
+  const RACKS = [
+    { id: "R05", ant: "ex RAG 5", x0: 0, x1: 61, z0: 0, z1: 612, alto: 200, estimado: true, niveles: 5, secciones: 4, cps: 1, color: GRIS },
+    { id: "R03", ant: "ex RAG 4.1 · RACK 5/4", x0: 103, x1: 182, z0: 0, z1: 352, alto: 200, estimado: true, niveles: 4, secciones: 2, cps: 1, color: BEIGE },
+    { id: "R04", ant: "ex RAG 4", x0: 103, x1: 182, z0: 400, z1: 576, alto: 200, estimado: true, niveles: 4, secciones: 1, cps: 1, color: BEIGE },
+    { id: "R02", ant: "RACK 3/2 · laptops en N3", x0: 224, x1: 303, z0: 0, z1: 528, alto: 200, estimado: true, niveles: 4, secciones: 3, cps: 1, color: BEIGE },
+    { id: "R01", ant: "JDSS · RACK 1", x0: 387, x1: 448, z0: 0, z1: 360, alto: 180, estimado: false, niveles: 4, secciones: 2, cps: 2, color: GRIS },
+  ];
+  const NORTE = new THREE.Vector3(0.5, 0, 0.866).normalize(); // del plano: abajo y a la derecha, 30° desde la vertical
+
+  // ---------------------------------------------------------------- escena
+  const canvas = document.getElementById("escena");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 5, 6000);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;
+  controls.minDistance = 80;
+  controls.maxDistance = 2600;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 0.85));
+  const sol = new THREE.DirectionalLight(0xffffff, 0.55);
+  sol.position.set(-400, 900, 300);
+  scene.add(sol);
+
+  function tema() {
+    const css = getComputedStyle(document.documentElement);
+    scene.background = new THREE.Color(css.getPropertyValue("--scene").trim() || "#e9ece8");
+  }
+  tema();
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", tema); } catch (e) { /* navegadores viejos */ }
+  new MutationObserver(tema).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  function caja(w, h, d, color, x, y, z, extra) {
+    const mat = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.85, metalness: 0.05 }, extra || {}));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    scene.add(m);
+    return m;
+  }
+
+  function etiqueta(lineas, opciones) {
+    const o = Object.assign({ fondo: "rgba(31,42,46,0.88)", tinta: "#ffffff", escala: 1, ancho: 640 }, opciones || {});
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d");
+    const tam = [64, 30, 30];
+    c.width = o.ancho; c.height = 70 + (lineas.length - 1) * 42;
+    ctx.fillStyle = o.fondo;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = o.tinta;
+    ctx.textAlign = "center";
+    lineas.forEach((t, i) => {
+      ctx.font = (i === 0 ? "700 " : "400 ") + tam[Math.min(i, 2)] * (i === 0 ? 0.85 : 1) + "px IBM Plex Sans, Arial, sans-serif";
+      ctx.fillText(t, c.width / 2, i === 0 ? 56 : 56 + i * 40);
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 4;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    s.renderOrder = 10;
+    s.scale.set((210 * o.escala * c.width) / 640, (210 * o.escala * c.height) / 640, 1);
+    scene.add(s);
+    return s;
+  }
+
+  // ---------------------------------------------------------------- cuarto
+  const piso = new THREE.Mesh(new THREE.PlaneGeometry(CUARTO.ancho, CUARTO.largo),
+    new THREE.MeshStandardMaterial({ color: 0xd9d4c4, roughness: 1 }));
+  piso.rotation.x = -Math.PI / 2;
+  piso.position.set(CUARTO.ancho / 2, 0, CUARTO.largo / 2);
+  scene.add(piso);
+  const rejilla = [];
+  for (let x = 0; x <= CUARTO.ancho; x += 100) rejilla.push(x, 0.3, 0, x, 0.3, CUARTO.largo);
+  for (let z = 0; z <= CUARTO.largo; z += 100) rejilla.push(0, 0.3, z, CUARTO.ancho, 0.3, z);
+  const gRejilla = new THREE.BufferGeometry();
+  gRejilla.setAttribute("position", new THREE.Float32BufferAttribute(rejilla, 3));
+  scene.add(new THREE.LineSegments(gRejilla, new THREE.LineBasicMaterial({ color: 0xb5ae98 })));
+
+  const vidrio = { transparent: true, opacity: 0.16, depthWrite: false };
+  const H = CUARTO.muro, T = 6;
+  caja(CUARTO.ancho + 2 * T, H, T, 0xd8c9a0, CUARTO.ancho / 2, H / 2, -T / 2, vidrio);
+  caja(CUARTO.ancho + 2 * T, H, T, 0xd8c9a0, CUARTO.ancho / 2, H / 2, CUARTO.largo + T / 2, vidrio);
+  caja(T, H, CUARTO.largo, 0xd8c9a0, -T / 2, H / 2, CUARTO.largo / 2, vidrio);
+  // muro derecho con hueco de puerta (Z 470–570, 210 de alto)
+  caja(T, H, 470, 0xd8c9a0, CUARTO.ancho + T / 2, H / 2, 235, vidrio);
+  caja(T, H, CUARTO.largo - 570, 0xd8c9a0, CUARTO.ancho + T / 2, H / 2, (570 + CUARTO.largo) / 2, vidrio);
+  caja(T, H - 210, 100, 0xd8c9a0, CUARTO.ancho + T / 2, 210 + (H - 210) / 2, 520, vidrio);
+  const puerta = caja(4, 210, 100, 0x2f7a4f, CUARTO.ancho + 52, 105, 470 + 2, { transparent: true, opacity: 0.85 });
+  puerta.rotation.y = -Math.PI / 2.6;
+  puerta.position.set(CUARTO.ancho + 38, 105, 470 + 38);
+  etiqueta(["PUERTA VERDE", "120° SE mirando hacia adentro"], { fondo: "rgba(47,122,79,0.92)", escala: 0.9 })
+    .position.set(CUARTO.ancho + 70, 240, 520);
+
+  // válvula contra incendio
+  const tubo = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, H, 20), new THREE.MeshStandardMaterial({ color: 0xc8372d, roughness: 0.4 }));
+  tubo.position.set(420, H / 2, 405);
+  scene.add(tubo);
+  caja(26, 30, 26, 0x222222, 420, 115, 405);
+  etiqueta(["POTTER", "1 m libre"], { fondo: "rgba(200,55,45,0.92)", escala: 0.6 }).position.set(420, 290, 405);
+
+  // franja inferior: espacio libre y contenedores
+  // área libre (0–224 × 676–788): una sola zona de recepción (lo que llega, por clasificar y lo que espera otro AFD)
+  const ZONAS = [
+    ["BOD-Z-RECEPCION", "Recepción", 0, 224],
+  ];
+  const CONTENEDORES = [];
+  ZONAS.forEach(([codigo, nombre, x0, x1]) => {
+    const piso = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 3, 109),
+      new THREE.MeshStandardMaterial({ color: 0xf1efe6, roughness: 1 }));
+    piso.rotation.x = -Math.PI / 2;
+    piso.position.set((x0 + x1) / 2, 0.6, 732);
+    scene.add(piso);
+    const m = caja(x1 - x0 - 6, 60, 104, 0x3f9a8a, (x0 + x1) / 2, 30, 732, { transparent: true, opacity: 0.04, depthWrite: false });
+    m.userData = { codigo, nombre, zona: true, largo: Math.round(x1 - x0), fondo: 112 };
+    CONTENEDORES.push(m);
+    etiqueta([nombre, codigo], { escala: 0.5 }).position.set((x0 + x1) / 2, 80, 732);
+  });
+  [[280, "BOD-CONT1"], [392, "BOD-CONT2"]].forEach(([x, nombre]) => {
+    caja(108, 120, 108, 0x2b2b2b, x, 60, 732);
+    // volumen seleccionable alrededor de la caja: se pinta con su contenido, faltantes o estados por corregir
+    const m = caja(118, 130, 118, 0x3f9a8a, x, 65, 732, { transparent: true, opacity: 0.1, depthWrite: false });
+    m.userData = { codigo: nombre, contenedor: true };
+    CONTENEDORES.push(m);
+    etiqueta([nombre, "destrucción · 112 × 112 × 120"], { escala: 0.7 }).position.set(x, 160, 732);
+  });
+  etiqueta(["pasillo principal"], { fondo: "rgba(154,143,106,0.85)", escala: 0.55 }).position.set(345, 20, 450);
+
+  // norte
+  const flecha = new THREE.ArrowHelper(NORTE, new THREE.Vector3(560, 2, 40), 110, 0xc8372d, 34, 22);
+  scene.add(flecha);
+  etiqueta(["N", "aprox."], { fondo: "rgba(200,55,45,0.92)", escala: 0.4 })
+    .position.copy(new THREE.Vector3(560, 30, 40).add(NORTE.clone().multiplyScalar(140)));
+
+  // ---------------------------------------------------------------- racks y niveles
+  const cuadros = [];  // volúmenes seleccionables: mitades de nivel de rack, zonas y contenedores
+  const porCodigo = {};
+  RACKS.forEach((r) => {
+    const fondo = r.x1 - r.x0, largo = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2;
+    // el número de niveles ya incluye el techo: hay (niveles − 1) espacios entre repisas y el último nivel es la superficie de arriba
+    const espacios = r.niveles - 1;
+    const lSeccion = largo / r.secciones, hNivel = r.alto / espacios;
+    // postes en cada límite de sección
+    for (let s = 0; s <= r.secciones; s++) {
+      const z = r.z0 + s * lSeccion;
+      [r.x0 + 2, r.x1 - 2].forEach((x) => caja(4, r.alto, 4, r.color, x, r.alto / 2, Math.min(Math.max(z, r.z0 + 2), r.z1 - 2), { metalness: 0.3 }));
+    }
+    // repisas: N1 a ras de piso … la última es el techo
+    for (let n = 0; n <= espacios; n++) {
+      const y = n === espacios ? r.alto - 1.5 : n * hNivel + 4;
+      caja(fondo, 3, largo, r.color, cx, y, (r.z0 + r.z1) / 2, { metalness: 0.2 });
+    }
+    // cada nivel se parte en una parte seleccionable por sección: C1 junto a los contenedores (Z mayor) y el número crece
+    // hacia el fondo del cuarto (Z = 0); las del último nivel quedan encima del rack (techo)
+    const partes = r.secciones, lMitad = largo / partes;
+    const zParte = (c) => r.z1 - (c - 0.5) * lMitad;  // centro de la parte C{c}
+    for (let c = 1; c < partes; c++) {  // división entre partes
+      caja(fondo + 6, r.alto + 8, 4, 0xc8372d, cx, (r.alto + 8) / 2, r.z1 - c * lMitad, { transparent: true, opacity: 0.8 });
+    }
+    for (let n = 1; n <= r.niveles; n++) {
+      const techo = n === r.niveles;
+      const alto = techo ? 40 : hNivel - 9;
+      const y = techo ? r.alto + 21 : (n - 1) * hNivel + 5.5 + (hNivel - 9) / 2 + 1;
+      for (let c = 1; c <= partes; c++) {
+        const codigo = `BOD-${r.id}-N${n}-C${c}`;
+        const m = caja(fondo - 8, alto, lMitad - 8, 0x3f9a8a, cx, y, zParte(c),
+          { transparent: true, opacity: 0.04, depthWrite: false });
+        m.userData = { codigo, rack: r, nivel: n, mitad: c, largo: lMitad, fondo, altoLibre: hNivel, techo };
+        cuadros.push(m);
+        porCodigo[codigo] = m;
+      }
+    }
+    for (let c = 1; c <= partes; c++) {
+      etiqueta([`C${c}`], { fondo: "rgba(200,55,45,0.92)", escala: 1.1, ancho: 130 }).position.set(cx, r.alto + 58, zParte(c));
+    }
+    etiqueta([r.id, r.ant, `${largo} × ${fondo} · ${r.niveles} niveles × ${partes} parte${partes === 1 ? "" : "s"} (N${r.niveles} = techo)`], { escala: 0.95 })
+      .position.set(cx, r.alto + 95, (r.z0 + r.z1) / 2);
+  });
+
+  CONTENEDORES.forEach((m) => { cuadros.push(m); porCodigo[m.userData.codigo] = m; });
+
+  // ---------------------------------------------------------------- estado visual de cuadros
+  const inventario = {};
+  let seleccionado = null, encima = null;
+  const AMARILLO = new THREE.Color(0xf2c230), VERDE = new THREE.Color(0x3f9a8a);
+  const NARANJA = new THREE.Color(0xe08a1e), ROJO = new THREE.Color(0xc8372d);
+  function pintar(m) {
+    const d = m.userData, inv = inventario[d.codigo];
+    const n = inv ? inv.activos.length + inv.lineas.length : 0;
+    if (m === seleccionado) { m.material.color.copy(AMARILLO); m.material.opacity = 0.7; }
+    else if (m === encima) { m.material.color.copy(AMARILLO); m.material.opacity = 0.35; }
+    else if (inv && (inv.corregir || []).length) { m.material.color.copy(NARANJA); m.material.opacity = 0.5; }
+    else if (inv && (inv.faltan || []).length) { m.material.color.copy(ROJO); m.material.opacity = 0.35; }
+    else if (n) { m.material.color.copy(VERDE); m.material.opacity = Math.min(0.25 + 0.06 * n, 0.6); }
+    else { m.material.color.copy(VERDE); m.material.opacity = d.contenedor ? 0.1 : 0.04; }
+  }
+
+  const fCodigo = document.getElementById("fCodigo"), fDatos = document.getElementById("fDatos"), lista = document.getElementById("contenido");
+  function listaSecciones(secciones) {
+    lista.innerHTML = "";
+    let algo = false;
+    secciones.forEach(([titulo, items, clase]) => {
+      if (!items || !items.length) return;
+      algo = true;
+      const t = document.createElement("li"); t.className = "titulo"; t.textContent = `${titulo} (${items.length})`; lista.appendChild(t);
+      items.slice(0, 60).forEach((x) => { const li = document.createElement("li"); li.textContent = x; if (clase) li.className = clase; lista.appendChild(li); });
+    });
+    lista.hidden = !algo;
+  }
+  function fichaContenedor(m) {
+    const d = m.userData, inv = inventario[d.codigo] || { activos: [], lineas: [], piezas: 0 };
+    const pend = (captura[d.codigo] || []).map(textoCaptura);
+    fCodigo.textContent = d.codigo;
+    const lote = lotes[d.codigo] || {};
+    const etapas = lote.etapas || {};
+    const filas = [
+      ["Uso", "Destrucción (AFD) · 112 × 112 × 120 cm"],
+      ["Lote abierto", `${inv.activos.length} equipo(s)` + (libroCargado ? ` · ${etapas.APROBADO || 0} aprobado(s) · ` +
+        `${(etapas.RECHAZADO || 0) + (etapas.CON_AFD_ANTERIOR || 0)} por apartar · ${etapas.EN_CONTENEDOR || 0} sin respuesta` : "")],
+      ["AFD del lote", lote.abierto || (libroCargado ? "Aún sin número" : "Abre el libro para saberlo")],
+      ["Último AFD", lote.ultimo ? `${lote.ultimo} · retirado ${lote.fechaUltimo}` : "—"],
+      ["Piezas", String(inv.piezas || 0)],
+      ["Faltan", (inv.faltan || []).length ? `${inv.faltan.length} según ServiceNow` : (libroCargado ? "0" : "Abre el libro para saberlo")],
+      ["Corregir estado", String((inv.corregir || []).length)],
+      ["Etiqueta pend.", `${(inv.etiquetas || []).length + (captura[d.codigo] || []).filter((x) => x.etiqueta).length} etiqueta(s) pendiente(s)`],
+    ];
+    fDatos.innerHTML = "";
+    filas.forEach(([a, b]) => {
+      const dt = document.createElement("dt"); dt.textContent = a;
+      const dd = document.createElement("dd"); dd.textContent = b;
+      fDatos.append(dt, dd);
+    });
+    listaSecciones([["Corregir estado en ServiceNow", inv.corregir, "falta"], ["Faltan (ServiceNow los tiene aquí)", inv.faltan, "falta"],
+                    ["Etiquetas pendientes", inv.etiquetas], ["Contenido", inv.activos.concat(inv.lineas)],
+                    ["Capturado aquí, falta pegarlo en Escaneo", pend, "pendiente"], ["AFD sin número de contenedor", d.codigo === "BOD-CONT1" ? afdSinContenedor : []]]);
+    document.getElementById("captura").hidden = false;
+  }
+  function ficha(m) {
+    const d = m.userData, r = d.rack, inv = inventario[d.codigo];
+    if (d.contenedor) { fichaContenedor(m); return; }
+    document.getElementById("captura").hidden = true;
+    fCodigo.textContent = d.codigo;
+    if (d.zona) {
+      const zf = [["Zona", `${d.nombre} · área libre`], ["Medidas", `${d.largo} × ${d.fondo} cm`],
+        ["Inventario", inv ? `${inv.activos.length} equipo(s) · ${inv.piezas} pieza(s)` : (libroCargado ? "Vacía" : "Abre el libro para ver qué hay")]];
+      if (d.codigo === "BOD-Z-RECEPCION") zf.push(["Para qué", "Lo que llega, lo que aún no se sabe dónde va y los equipos rechazados o con otro AFD"]);
+      fDatos.innerHTML = "";
+      zf.forEach(([a, b]) => {
+        const dt = document.createElement("dt"); dt.textContent = a;
+        const dd = document.createElement("dd"); dd.textContent = b;
+        fDatos.append(dt, dd);
+      });
+      listaSecciones([["Contenido", inv ? inv.activos.concat(inv.lineas) : []]]);
+      return;
+    }
+    const filas = [
+      ["Rack", `${r.id} · ${r.ant}`],
+      ["Nivel", d.techo ? `N${d.nivel} · TECHO del rack (último nivel)` : `N${d.nivel} (desde el piso)`],
+      ["Parte", `C${d.mitad} de ${d.rack.secciones}${d.mitad === 1 ? " · junto a los contenedores" : ""}${d.mitad === d.rack.secciones && d.rack.secciones > 1 ? " · hacia el fondo del cuarto" : ""}`],
+      ["Medidas", `${Math.round(d.largo)} × ${d.fondo} cm (media repisa)`],
+      ["Alto libre", d.techo ? "Solo cajas ligeras; respetar la distancia a rociadores"
+        : `≈ ${Math.round(d.altoLibre)} cm ${r.estimado ? "(estimado)" : "(alto del rack ÷ niveles)"}`],
+    ];
+    if (inv) filas.push(["Inventario", `${inv.activos.length} activo(s) · ${inv.piezas} pieza(s) de accesorios`]);
+    else filas.push(["Inventario", Object.keys(inventario).length ? "Vacío en el libro cargado" : "Abre el libro para ver qué hay"]);
+    fDatos.innerHTML = "";
+    filas.forEach(([a, b]) => {
+      const dt = document.createElement("dt"); dt.textContent = a;
+      const dd = document.createElement("dd"); dd.textContent = b;
+      fDatos.append(dt, dd);
+    });
+    listaSecciones([["Corregir estado en ServiceNow", inv && inv.corregir, "falta"], ["Contenido", inv ? inv.activos.concat(inv.lineas) : []]]);
+  }
+
+  function seleccionar(m, enfocar) {
+    const previo = seleccionado;
+    seleccionado = m;
+    if (previo) pintar(previo);
+    pintar(m);
+    ficha(m);
+    if (enfocar) {
+      const p = m.position;
+      volar(new THREE.Vector3(p.x + 260, p.y + 170, p.z + 120), p.clone());
+    }
+  }
+
+  // ---------------------------------------------------------------- interacción
+  const ray = new THREE.Raycaster(), puntero = new THREE.Vector2();
+  function golpe(ev) {
+    const r = canvas.getBoundingClientRect();
+    puntero.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(puntero, camera);
+    const h = ray.intersectObjects(cuadros, false);
+    return h.length ? h[0].object : null;
+  }
+  let inicio = null;
+  canvas.addEventListener("pointerdown", (e) => { inicio = [e.clientX, e.clientY]; });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 6) return;
+    const m = golpe(e);
+    if (m) seleccionar(m, false);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const m = golpe(e);
+    if (m === encima) return;
+    const previo = encima;
+    encima = m;
+    if (previo) pintar(previo);
+    if (m) pintar(m);
+    canvas.style.cursor = m ? "pointer" : "grab";
+  });
+
+  // ---------------------------------------------------------------- búsqueda por código o por artículo/equipo
+  const oficina = {};  // inventario cargado en ubicaciones TI-… (oficina de TI, fuera del plano)
+  const resultados = document.getElementById("resultados");
+  function mensaje(titulo, filas) {
+    fCodigo.textContent = titulo;
+    fDatos.innerHTML = "";
+    filas.forEach(([a, b]) => {
+      const dt = document.createElement("dt"); dt.textContent = a;
+      const dd = document.createElement("dd"); dd.textContent = b;
+      fDatos.append(dt, dd);
+    });
+    lista.hidden = true;
+    document.getElementById("captura").hidden = true;
+  }
+  function irA(cod) {
+    const m = porCodigo[cod];
+    if (m) { seleccionar(m, true); return true; }
+    const inv = oficina[cod];
+    mensaje(cod, [["Dónde", cod.startsWith("TI-") ? "Oficina de TI (fuera de la bodega)" : "Zona o contenedor de la bodega"],
+                  ["Contenido", inv ? inv.activos.concat(inv.lineas).join(" · ") : "—"]]);
+    return false;
+  }
+  function esCodigo(t) {
+    return /^(BOD-|TI-)/.test(t) || /^R0\d-N\d+(-C\d+)?$/.test(t) || /^Z-[A-Z_]+$/.test(t) || /^CONT\d+$/.test(t);
+  }
+  function buscarTexto(q) {
+    q = q.toLowerCase();
+    const hallados = [];
+    [inventario, oficina].forEach((fuente) => Object.entries(fuente).forEach(([cod, inv]) => {
+      inv.activos.concat(inv.lineas).forEach((t) => { if (t.toLowerCase().includes(q)) hallados.push([cod, t]); });
+    }));
+    // primero los cuadros de rack, y dentro de ellos los de más piezas
+    return hallados.sort((a, b) => (porCodigo[b[0]] ? 1 : 0) - (porCodigo[a[0]] ? 1 : 0)
+      || ((inventario[b[0]] || {}).piezas || 0) - ((inventario[a[0]] || {}).piezas || 0) || a[0].localeCompare(b[0]));
+  }
+  function mostrarResultados(q, hallados) {
+    resultados.innerHTML = "";
+    const li0 = document.createElement("li"); li0.className = "titulo";
+    li0.textContent = `${hallados.length} resultado(s) para "${q}"`;
+    resultados.appendChild(li0);
+    hallados.slice(0, 30).forEach(([cod, t]) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b.textContent = `${cod} · ${t}`;
+      b.addEventListener("click", () => irA(cod));
+      li.appendChild(b); resultados.appendChild(li);
+    });
+    resultados.hidden = false;
+  }
+  document.getElementById("buscar").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const crudo = document.getElementById("codigo").value.trim();
+    let cod = crudo.toUpperCase().replace(/'/g, "-");
+    resultados.hidden = true;
+    if (!crudo) return;
+    if (esCodigo(cod)) {
+      if (!/^(BOD-|TI-)/.test(cod)) cod = "BOD-" + cod;
+      cod = lugarDe(cod);
+      if (porCodigo[cod] || oficina[cod]) irA(cod);
+      else mensaje("No existe", [["Buscado", cod], ["Formato", "BOD-R01-N3-C1 (R01 y R03: C1–C2, R02: C1–C3, R04: C1, R05: C1–C4), BOD-Z-RECEPCION o un artículo: mouse"]]);
+      return;
+    }
+    if (!Object.keys(inventario).length && !Object.keys(oficina).length) {
+      mensaje("Sin datos", [["Buscado", crudo], ["Qué hacer", "Carga los CSV o pulsa \"Ver ejemplo\" para buscar artículos y equipos"]]);
+      return;
+    }
+    const hallados = buscarTexto(crudo);
+    if (!hallados.length) { mensaje("Sin resultados", [["Buscado", crudo], ["Busca por", "artículo, modelo, asset tag o serie"]]); return; }
+    irA(hallados[0][0]);
+    mostrarResultados(crudo, hallados);
+  });
+
+  // ---------------------------------------------------------------- vistas
+  const CENTRO = new THREE.Vector3(CUARTO.ancho / 2, 60, CUARTO.largo / 2);
+  const VISTAS = {
+    vIso: [new THREE.Vector3(-520, 760, 1180), CENTRO.clone()],
+    vPuerta: [new THREE.Vector3(600, 175, 540), new THREE.Vector3(250, 95, 330)],
+    vPlanta: [new THREE.Vector3(CUARTO.ancho / 2, 1250, CUARTO.largo / 2 + 1), new THREE.Vector3(CUARTO.ancho / 2, 0, CUARTO.largo / 2)],
+  };
+  let vuelo = null;
+  const sinMovimiento = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function volar(pos, obj) {
+    if (sinMovimiento) { camera.position.copy(pos); controls.target.copy(obj); controls.update(); return; }
+    vuelo = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: obj, k: 0 };
+  }
+  Object.keys(VISTAS).forEach((id) => {
+    document.getElementById(id).addEventListener("click", () => {
+      Object.keys(VISTAS).forEach((o) => document.getElementById(o).setAttribute("aria-pressed", String(o === id)));
+      volar(VISTAS[id][0].clone(), VISTAS[id][1].clone());
+    });
+  });
+  camera.position.copy(VISTAS.vIso[0]);
+  controls.target.copy(VISTAS.vIso[1]);
+  controls.update();
+
+  // ---------------------------------------------------------------- CSV exportados por inventario/exportar.py
+  function leerCSV(texto) {
+    texto = texto.replace(/^﻿/, "");
+    const filas = []; let fila = [], campo = "", comillas = false;
+    for (let i = 0; i < texto.length; i++) {
+      const ch = texto[i];
+      if (comillas) {
+        if (ch === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+        else if (ch === '"') comillas = false;
+        else campo += ch;
+      } else if (ch === '"') comillas = true;
+      else if (ch === ",") { fila.push(campo); campo = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && texto[i + 1] === "\n") i++;
+        fila.push(campo); campo = "";
+        if (fila.some((v) => v !== "")) filas.push(fila);
+        fila = [];
+      } else campo += ch;
+    }
+    fila.push(campo);
+    if (fila.some((v) => v !== "")) filas.push(fila);
+    const enc = filas.shift() || [];
+    return filas.map((f) => Object.fromEntries(enc.map((h, i) => [h, f[i] || ""])));
+  }
+  /*LIBRO*/
+  // Parte de nivel a la que se refiere un texto (como el libro): el primer número de parte decide y no pasa de las
+  // partes del rack. "BOD-R01-N1-C1 Y C2" → "BOD-R01-N1-C1"; "BOD-R01-N4-C3 Y C4" → "BOD-R01-N4-C2"; en R04 todo es C1.
+  const PARTES_RACK = { R01: 2, R02: 3, R03: 2, R04: 1, R05: 4 };
+  function lugarDe(cod) {
+    const m = String(cod).toUpperCase().trim().replace(/'/g, "-").match(/^(BOD-(R\d{2})-N\d{1,2})(?:-C(\d{1,2}))?(?=$|[^0-9A-Z-])/);
+    if (!m) return String(cod).toUpperCase().trim();
+    if (m[3] === undefined) return m[1];
+    return m[1] + "-C" + Math.max(1, Math.min(Number(m[3]), PARTES_RACK[m[2]] || 2));
+  }
+  // Lee el libro Inventario_TI.xlsx (valores guardados por Excel) y arma, por código de ubicación, lo que hay
+  // (equipos, accesorios contados y piezas), lo que falta según ServiceNow, lo que tiene el estado por corregir,
+  // las etiquetas pendientes y el lote de AFD de cada contenedor (lo retirado ya no cuenta).
+  // No lee columnas de personas. Función pura: tests/test_vista3d.py la corre con Node y SheetJS.
+  function leerLibro(XLSX, libro) {
+    function tabla(nombreHoja, primera) {
+      const ws = libro.Sheets[nombreHoja];
+      if (!ws) return null;
+      const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+      const i = filas.findIndex((f) => String(f[0]).trim() === primera);
+      if (i < 0) return null;
+      const enc = filas[i].map((h) => String(h).trim());
+      // si un encabezado se repite más a la derecha (otra lista en la misma hoja), manda el primero
+      return filas.slice(i + 1).map((f) => {
+        const o = {};
+        enc.forEach((h, j) => { if (h && !(h in o)) o[h] = f[j] === undefined ? "" : f[j]; });
+        return o;
+      });
+    }
+    const txt = (v) => (v === null || v === undefined ? "" : String(v).trim());
+    const inv = tabla("Inventario", "N"), esc = tabla("Escaneo", "Codigo"), sn = tabla("ServiceNow", "AssetTag");
+    if (!inv || !esc || !sn) return { error: "No es el libro de inventario: faltan las hojas Inventario, Escaneo o ServiceNow." };
+    const capturados = esc.filter((r) => txt(r.Codigo));
+    if (capturados.length && !capturados.some((r) => txt(r.Tipo))) {
+      return { error: "Abre y guarda el libro en Excel antes de cargarlo: no tiene los valores calculados." };
+    }
+    const lugares = {}, lotes = {};
+    const lugar = (cod) => { cod = lugarDe(cod); return lugares[cod] || (lugares[cod] = { activos: [], lineas: [], piezas: 0, faltan: [], corregir: [], etiquetas: [] }); };
+    const lote = (cod) => lotes[cod] || (lotes[cod] = { etapas: {}, abierto: "", ultimo: "", fechaUltimo: "" });
+    inv.filter((r) => txt(r.Clave) && txt(r.Ubicacion) && txt(r.EtapaAFD) !== "RETIRADO").forEach((r) => {
+      const est = [txt(r.State), txt(r.Substate)].filter(Boolean).join("/");
+      const etapa = txt(r.EtapaAFD);
+      lugar(txt(r.Ubicacion)).activos.push([txt(r.Clave), txt(r.Model) || "sin registro", est, txt(r.Unidad), etapa || txt(r.ResultadoAuditoria)]
+        .filter(Boolean).join(" · "));
+      if (etapa) { const e = lote(lugarDe(txt(r.Ubicacion))).etapas; e[etapa] = (e[etapa] || 0) + 1; }
+    });
+    const piezas = {};
+    esc.filter((r) => Number(r.Vigente) === 1 && txt(r.ArticuloID)).forEach((r) => {
+      const k = lugarDe(txt(r.UbicacionEscaneo)) + "|" + txt(r.ArticuloID);
+      piezas[k] = (piezas[k] || 0) + (Number(r.CantidadN) || 0);
+    });
+    // accesorios contados (hoja Conteo de accesorios): el conteo vigente de cada lugar y artículo
+    (tabla("Conteo de accesorios", "Fecha") || []).filter((r) => Number(r.Vigente) === 1 && txt(r.ArticuloID) && txt(r.Ubicacion))
+      .forEach((r) => {
+        const k = lugarDe(txt(r.Ubicacion)) + "|" + txt(r.ArticuloID);
+        piezas[k] = (piezas[k] || 0) + (Number(r.Cantidad) || 0);
+      });
+    // lotes de AFD (Destrucción AFD → Lotes): número del lote abierto y último lote retirado de cada contenedor
+    const dia = (v) => (typeof v === "number" ? new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10) : txt(v).slice(0, 10));
+    (tabla("Destrucción AFD", "Contenedor") || []).filter((r) => txt(r.Contenedor) && txt(r.AFDNumber)).forEach((r) => {
+      const l = lote(txt(r.Contenedor).toUpperCase());
+      if (txt(r.FechaRetiro)) {
+        if (!l.fechaUltimo || dia(r.FechaRetiro) >= l.fechaUltimo) { l.ultimo = txt(r.AFDNumber); l.fechaUltimo = dia(r.FechaRetiro); }
+      } else l.abierto = txt(r.AFDNumber);
+    });
+    Object.entries(piezas).forEach(([k, n]) => {
+      const [cod, art] = k.split("|");
+      lugar(cod).lineas.push(`${art} × ${n}`);
+      lugar(cod).piezas += n;
+    });
+    esc.filter((r) => txt(r.Nota).toUpperCase().startsWith("ETIQUETA PENDIENTE") && txt(r.UbicacionEscaneo))
+      .forEach((r) => lugar(txt(r.UbicacionEscaneo)).etiquetas.push(`${txt(r.Codigo)} · ${txt(r.Nota)}`));
+    const afdSinContenedor = [], bodegaFaltan = [];
+    sn.forEach((r) => {
+      const id = `${txt(r.AssetTag) || txt(r.SerialNumber)} · ${txt(r.Model)}`;
+      if (txt(r.ResultadoCenso) === "REVISAR_ESTADO" && txt(r.UbicacionEscaneada)) {
+        lugar(txt(r.UbicacionEscaneada)).corregir.push(`${id} · ServiceNow: ${txt(r.State)}`);
+      }
+      if (txt(r.ResultadoCenso) !== "NO_ENCONTRADO") return;
+      const ref = txt(r.RefUbicacionSN).toUpperCase(), zonaSN = txt(r.ZonaSN);
+      if (zonaSN === "AFD") {
+        const n = (ref.match(/CONTENEDOR (\d+)/) || ref.match(/^BOD-CONT(\d+)$/) || [])[1];
+        if (n) lugar(`BOD-CONT${n}`).faltan.push(id); else afdSinContenedor.push(id);
+      } else if (zonaSN === "BODEGA") bodegaFaltan.push(`${id}${ref ? " · antes " + ref : ""}`);
+    });
+    const equipos = inv.filter((r) => txt(r.Clave) && txt(r.EtapaAFD) !== "RETIRADO").length;
+    return { lugares, lotes, afdSinContenedor, bodegaFaltan, equipos };
+  }
+  /*FIN-LIBRO*/
+
+  let libroCargado = false, afdSinContenedor = [], bodegaFaltan = [], lotes = {};
+  async function abrirLibro(archivo) {
+    const est = document.getElementById("estadoCsv");
+    if (typeof XLSX === "undefined") { est.textContent = "No se pudo cargar el lector de Excel (sin internet)."; return; }
+    let r;
+    try { r = leerLibro(XLSX, XLSX.read(await archivo.arrayBuffer(), { type: "array" })); }
+    catch (err) { est.textContent = "No se pudo leer el archivo: " + err.message; return; }
+    if (r.error) { est.textContent = r.error; return; }
+    for (const k of Object.keys(inventario)) delete inventario[k];
+    for (const k of Object.keys(oficina)) delete oficina[k];
+    Object.entries(r.lugares).forEach(([cod, datos]) => { (porCodigo[cod] ? inventario : oficina)[cod] = datos; });
+    afdSinContenedor = r.afdSinContenedor; bodegaFaltan = r.bodegaFaltan; lotes = r.lotes || {}; libroCargado = true;
+    const faltanAFD = Object.values(r.lugares).reduce((a, x) => a + x.faltan.length, 0) + afdSinContenedor.length;
+    const corregir = Object.values(r.lugares).reduce((a, x) => a + x.corregir.length, 0);
+    est.textContent = `${archivo.name}: ${r.equipos} equipo(s) escaneado(s) · faltan ${faltanAFD} en AFD y ${bodegaFaltan.length} ` +
+      `en bodega según ServiceNow · ${corregir} con estado por corregir.`;
+    cuadros.forEach(pintar);
+    if (seleccionado) ficha(seleccionado);
+  }
+
+  document.getElementById("csv").addEventListener("change", async (e) => {
+    const libroXlsx = Array.from(e.target.files).find((f) => /\.xlsx$/i.test(f.name));
+    if (libroXlsx) { await abrirLibro(libroXlsx); return; }
+    libroCargado = false;
+    let activos = 0, articulos = 0, fuera = 0;
+    for (const k of Object.keys(inventario)) delete inventario[k];
+    for (const k of Object.keys(oficina)) delete oficina[k];
+    for (const f of e.target.files) {
+      const filas = leerCSV(await f.text());
+      filas.forEach((r) => {
+        const ald = (r["Asset Location Details"] || r.u_ubicacion_bodega || "").trim();
+        const m = ald.match(/((?:BOD|TI)-[A-Z0-9_-]+)\s*$/i);
+        const cod = m ? lugarDe(m[1].toUpperCase()) : "";
+        if (!cod) return;
+        if (!porCodigo[cod]) fuera++;
+        const destino = porCodigo[cod] ? inventario : oficina;
+        const inv = destino[cod] || (destino[cod] = { activos: [], lineas: [], piezas: 0 });
+        if ("Quantity" in r || "quantity" in r) {
+          const q = Number(r.Quantity || r.quantity) || 0;
+          inv.piezas += q;
+          inv.lineas.push(`${r.Model || r.model || "artículo"} × ${q}`);
+          articulos++;
+        } else {
+          const id = r["Asset tag"] || r["Serial number"] || r.serial_number || "";
+          const est = [r.State, r.Substate].filter(Boolean).join("/");
+          inv.activos.push(`${id}${r.Model ? " · " + r.Model : ""}${est ? " · " + est : ""}${r.Revisar ? " · ⚠ revisar" : ""}`);
+          activos++;
+        }
+      });
+    }
+    cuadros.forEach(pintar);
+    document.getElementById("estadoCsv").textContent =
+      `${activos} activo(s) y ${articulos} línea(s) de accesorios en ${Object.keys(inventario).length} lugar(es)` +
+      (fuera ? ` · ${fuera} fuera de racks (zonas, contenedores u oficina TI; se encuentran con el buscador)` : "") + ".";
+    if (seleccionado) ficha(seleccionado);
+  });
+
+  // ---------------------------------------------------------------- captura en contenedores (se pega en la hoja Escaneo)
+  const CLAVE_CAPTURA = "bodega3d.captura", CLAVE_USUARIO = "bodega3d.usuario";
+  const captura = {};
+  try { Object.assign(captura, JSON.parse(localStorage.getItem(CLAVE_CAPTURA) || "{}")); } catch (e) { /* sin almacenamiento */ }
+  const capAviso = document.getElementById("capAviso"), capTexto = document.getElementById("capTexto");
+  const campo = (id) => document.getElementById(id);
+  try { campo("capUsuario").value = localStorage.getItem(CLAVE_USUARIO) || ""; } catch (e) { /* sin almacenamiento */ }
+  function guardarCaptura() {
+    try { localStorage.setItem(CLAVE_CAPTURA, JSON.stringify(captura)); }
+    catch (e) { capAviso.textContent = "Este navegador no guarda la captura: cópiala antes de cerrar."; }
+  }
+  function textoCaptura(x) {
+    return [x.codigo, x.cantidad > 1 || x.codigo.startsWith("*") ? "× " + x.cantidad : "", x.disco, x.nota].filter(Boolean).join(" · ");
+  }
+  function renglonesEscaneo(cod, items, usuario, fecha) {
+    // columnas A–H de la hoja Escaneo: Codigo, Ubicacion, Cantidad, EstadoFisico, Disco, Nota, Fecha, Usuario.
+    // El primer renglón es el lugar (encabezado) y los de abajo lo heredan.
+    const filas = [[cod, "", "", "", "", "", fecha, usuario]];
+    items.forEach((x) => filas.push([x.codigo, "", x.codigo.startsWith("*") ? String(x.cantidad) : "", "", x.disco, x.nota, "", ""]));
+    return filas.map((f) => f.join("\t")).join("\r\n");
+  }
+  campo("capAgregar").addEventListener("click", () => {
+    if (!seleccionado || !seleccionado.userData.contenedor) return;
+    let codigo = campo("capCodigo").value.trim();
+    if (!codigo) { capAviso.textContent = "Escribe o escanea un código, o una descripción."; return; }
+    const sinCodigo = campo("capSinCodigo").checked || /\s/.test(codigo);
+    codigo = sinCodigo ? "*" + codigo.replace(/^\*/, "").toUpperCase() : codigo.toUpperCase();
+    let nota = campo("capNota").value.trim();
+    if (campo("capEtiqueta").checked) nota = ("ETIQUETA PENDIENTE " + nota).trim();
+    const cod = seleccionado.userData.codigo;
+    (captura[cod] = captura[cod] || []).push({ codigo, cantidad: Math.max(1, Number(campo("capCantidad").value) || 1),
+      disco: campo("capDisco").value, nota, etiqueta: campo("capEtiqueta").checked });
+    guardarCaptura();
+    campo("capCodigo").value = ""; campo("capNota").value = ""; campo("capCantidad").value = "1";
+    campo("capSinCodigo").checked = false; campo("capEtiqueta").checked = false;
+    capAviso.textContent = `${captura[cod].length} ítem(s) capturado(s) en ${cod}, falta pegarlos en Escaneo.`;
+    ficha(seleccionado);
+    campo("capCodigo").focus();
+  });
+  campo("capCodigo").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); campo("capAgregar").click(); } });
+  campo("capCopiar").addEventListener("click", async () => {
+    if (!seleccionado || !seleccionado.userData.contenedor) return;
+    const cod = seleccionado.userData.codigo, items = captura[cod] || [];
+    if (!items.length) { capAviso.textContent = "No hay ítems capturados en este contenedor."; return; }
+    const usuario = campo("capUsuario").value.trim();
+    if (!usuario) { capAviso.textContent = "Escribe tu usuario: va en la columna Usuario de Escaneo."; return; }
+    try { localStorage.setItem(CLAVE_USUARIO, usuario); } catch (e) { /* sin almacenamiento */ }
+    const hoy = new Date(), fecha = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+    const texto = renglonesEscaneo(cod, items, usuario, fecha);
+    capTexto.value = texto;
+    try {
+      await navigator.clipboard.writeText(texto);
+      capTexto.hidden = true;
+      capAviso.textContent = `Copiado: ${items.length + 1} renglones. Pégalos en la primera fila vacía de Escaneo (columna Codigo) y pulsa «Ya lo pegué».`;
+    } catch (e) {
+      capTexto.hidden = false; capTexto.select();
+      capAviso.textContent = "Copia el texto de abajo (Ctrl+C) y pégalo en la primera fila vacía de Escaneo.";
+    }
+  });
+  campo("capPegado").addEventListener("click", () => {
+    if (!seleccionado || !seleccionado.userData.contenedor) return;
+    delete captura[seleccionado.userData.codigo];
+    guardarCaptura();
+    capTexto.hidden = true;
+    capAviso.textContent = "Listo. Guarda el libro en Excel y vuelve a abrirlo aquí para ver lo capturado.";
+    ficha(seleccionado);
+  });
+
+  // ---------------------------------------------------------------- ejemplo simulado (lo genera inventario/generar_demo.py)
+  const DEMO = {"lugares": {"BOD-CONT1": {"activos": ["PE00-8373 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000744905 · ELO 17\" LCD MONITOR · Retired/Disposed · DISCREPANCIA", "0000496764 · HP 20\" LCD MONITOR · In stock/Pending disposal · DISCREPANCIA", "0000703953 · HP 20\" LED MONITOR · In stock/Pending disposal · DISCREPANCIA", "0000820455 · HP 24\" FHD MONITOR · In stock/Pending disposal · DISCREPANCIA", "0000496757 · HP 20\" LCD MONITOR · In stock/Pending disposal · DISCREPANCIA", "PE00-8202 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8281 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8181 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000703887 · HP 20\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000498600 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8297 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000600508 · HP 24\" FHD MONITOR · In stock/Pending AFD · ENCONTRADO", "0000702709 · HP 20\" LED MONITOR · In stock/Available · ENCONTRADO", "0000703884 · HP 20\" LED MONITOR · In stock/Available · ENCONTRADO", "0000498023 · HEWLETT-PACKARD 19\" LCD MONITOR · In stock/Available · ENCONTRADO", "0000441900 · HEWLETT-PACKARD 20\" LED MONITOR · In use · DISCREPANCIA", "0000496694 · HP 20\" LCD MONITOR · In stock/Pending AFD · ENCONTRADO", "CNC818Q64V · sin registro · SIN_REGISTRO", "0000441957 · HEWLETT-PACKARD 19\" LCD MONITOR · In stock/Available · ENCONTRADO", "0000441931 · HEWLETT-PACKARD 19\" LCD MONITOR · In stock/Pending AFD · ENCONTRADO", "0000396120 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000498417 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-7120 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8693 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8280 · Elo TouchSystems 17\" LCD MONITOR · Retired/Disposed · DISCREPANCIA", "88111546YB · sin registro · SIN_REGISTRO", "PE00-7370 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8215 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000600497 · HP 24\" FHD MONITOR · In stock/Pending AFD · ENCONTRADO", "0000820537 · HP 24\" FHD MONITOR · In stock/In Repair · ENCONTRADO", "0000496733 · HP 20\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000496750 · Samsung 55\" LED MONITOR · In stock/Available · ENCONTRADO", "0000498804 · LG 43\" LCD TV · In stock/Available · ENCONTRADO", "0000498557 · LG 43\" LCD TV · In stock/In Repair · ENCONTRADO", "0000441373 · HEWLETT-PACKARD 20\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000441002 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000703888 · HP 20\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000820550 · HP 24\" FHD MONITOR · In stock/In Repair · ENCONTRADO", "0000441535 · HEWLETT-PACKARD 20\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000441001 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "PE00-8253 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000496201 · HP 20\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000744422 · HEWLETT-PACKARD 20\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000703758 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703753 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703777 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000820259 · HP ELITEDESK 800 G6 DM · In stock/Pending Resale · ENCONTRADO", "0000702810 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000820251 · HP ELITEDESK 800 G6 DM · In stock/Pending Resale · ENCONTRADO", "0000703761 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703503 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702583 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702573 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703779 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702570 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000744363 · Dell OPTIPLEX 5090 MFF · In stock/Pending AFD · ENCONTRADO", "0000703756 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000641985 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000642903 · HP HP EliteDesk 800 G4 DM 35W · In stock/In Repair · ENCONTRADO", "0000703767 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000820240 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000744361 · Dell OPTIPLEX 5090 MFF · In stock/Pending AFD · ENCONTRADO", "0000702773 · HP ELITEDESK 800 G6 DM · In stock/In Repair · ENCONTRADO", "0000820257 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000702742 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000702633 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702753 · HP HP EliteDesk 800 G6 Desktop Mini PC · In stock/In Repair · ENCONTRADO", "0000703766 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703774 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702804 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000703771 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702799 · HP HP EliteDesk 800 G6 Desktop Mini PC · In stock/In Repair · ENCONTRADO", "0000702751 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000820280 · HP ELITEDESK 800 G6 DM · In stock/In Repair · ENCONTRADO", "0000702513 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703773 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703763 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703755 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703770 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703762 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702634 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702758 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000862848 · HP Elite Mini 800 G9 · In stock/In Repair · ENCONTRADO", "0000703768 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000820250 · HP ELITEDESK 800 G6 DM · In stock/Pending AFD · ENCONTRADO", "0000703759 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000702731 · HP HP EliteDesk 800 G6 Desktop Mini PC · In stock/Pending AFD · ENCONTRADO", "0000703757 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000498315 · HEWLETT-PACKARD 19\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000820027 · ELO 17\" LED MONITOR · In stock/In Repair · ENCONTRADO", "0000525932 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000703677 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000525938 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000525939 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000703663 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000703664 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000498845 · HP HP EliteDesk 800 G2 TWR · In stock/In Repair · ENCONTRADO", "0000525928 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000642991 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000642995 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000471989 · HP ELITEDESK 705 G3 SFF · In stock/In Repair · ENCONTRADO", "0000496565 · HP HP EliteDesk 705 G3 SFF · In stock/In Repair · ENCONTRADO", "0000703772 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000703769 · HP HP EliteDesk 800 G5 Desktop Mini · In stock/In Repair · ENCONTRADO", "0000496596 · Zebra VC70 · In use · DISCREPANCIA", "0000703682 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000642990 · HP HP EliteDesk 705 G4 SFF · In stock/Available · ENCONTRADO", "PE00-7663 · Elo TouchSystems 17\" LCD MONITOR · In stock/In Repair · ENCONTRADO", "0000703678 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000642998 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000642988 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000525902 · HP HP EliteDesk 705 G4 SFF · In stock/In Repair · ENCONTRADO", "0000703676 · HP PRODESK 600 G5 MT · In stock/In Repair · ENCONTRADO", "0000702948 · HP Z4 G4 · In stock/In Repair · ENCONTRADO", "0000525844 · HP HP Z4 G4 Workstation · In stock/In Repair · ENCONTRADO", "0000498106 · Zebra Technologies GX420D THERMAL LABEL PRINTER 203 DPI ETHERNET · In stock/In Repair · ENCONTRADO", "0000498866 · Microsoft Corporation Surface Pro 4 · In stock/In Repair · ENCONTRADO", "0000744353 · GETAC F110G5 · In stock/In Repair · ENCONTRADO", "0000744351 · GETAC F110G5 · In stock/In Repair · ENCONTRADO", "0000744340 · GETAC F110G5 · In stock/In Repair · ENCONTRADO", "0000496784 · GETAC F110G3 · In stock/In Repair · ENCONTRADO", "0000744177 · GETAC F110G5 · In stock/In Repair · ENCONTRADO"], "lineas": ["*MONITOR SIN ETIQUETA × 1"], "piezas": 1.0}, "BOD-R01-N1-C2": {"activos": ["0000863712 · HP S5 Pro 524pf · In stock/Available · ENCONTRADO", "0000863716 · HP S5 Pro 524pf · In stock/Available · DISCREPANCIA", "0000744837 · ELO 17\" ELO TOUCHSCREEN MONITOR · In stock/Available · ENCONTRADO", "0000863841 · ELO 1790L 17\" LCD Touchscreen · In stock/Available · ENCONTRADO", "0000863840 · ELO 1790L 17\" LCD Touchscreen · In stock/Available · ENCONTRADO", "0000863843 · ELO 1790L 17\" LCD Touchscreen · In stock/Available · ENCONTRADO", "0000863842 · ELO 1790L 17\" LCD Touchscreen · In stock/Available · ENCONTRADO", "0000744839 · ELO 17\" ELO TOUCHSCREEN MONITOR · In stock/Available · ENCONTRADO"], "lineas": [], "piezas": 0}, "BOD-R01-N1-C1": {"activos": ["0000820931 · HP LASERJET MANAGED E60165DN · In stock/Available · ENCONTRADO", "0000820929 · HP LASERJET MANAGED E60165DN · In stock/Available · ENCONTRADO", "0000863837 · HP LASERJET MGD E50145DN · In stock/Available · ENCONTRADO", "0000863838 · HP LASERJET MGD E50145DN · In stock/Available · ENCONTRADO"], "lineas": [], "piezas": 0}, "BOD-R01-N4-C2": {"activos": [], "lineas": ["HP-USB-C-DOCK-G5-N2 × 10", "ENCORE-PRO-HEADSET × 17", "LOCK-IT-ADAPTER-TETHER × 30", "CABEZAL-ZEBRA-KIT-PRINTHEAD × 7", "HP-SMART-ADAPTER × 1", "TECLADO-HP × 235"], "piezas": 300.0}, "BOD-R01-N2-C1": {"activos": [], "lineas": ["LASERJET-TINTA-NEGRA-W9004MC × 5", "TINTA-MAGENTA × 1", "LASERJET-35A-TINTA-NEGRA × 4", "TONER-Q7570A × 3", "HDD-SEAGATE × 2", "HP-ELITEDESK-8-POWER-CABLE × 1", "MOUSE-SIN-CAJA-HP × 1"], "piezas": 17.0}}, "resumen": "135 equipos y 318 piezas en 5 lugares de la bodega"}; /*DEMO*/
+  document.getElementById("demo").hidden = !DEMO;
+  document.getElementById("demo").addEventListener("click", () => {
+    for (const k of Object.keys(inventario)) delete inventario[k];
+    for (const k of Object.keys(oficina)) delete oficina[k];
+    lotes = {}; libroCargado = false;
+    Object.assign(inventario, JSON.parse(JSON.stringify(DEMO.lugares)));
+    cuadros.forEach(pintar);
+    document.getElementById("estadoCsv").textContent = DEMO.resumen + " (libro del 18/11/2026; abre el libro para ver lo más reciente).";
+    if (seleccionado) ficha(seleccionado);
+  });
+
+  document.getElementById("demo").click();
+
+  // ---------------------------------------------------------------- enlace desde la Power App: ?codigo=…&texto=… o #codigo
+  (function enlace() {
+    let cod = "", txt = "";
+    try {
+      const q = new URLSearchParams(location.search);
+      cod = (q.get("codigo") || decodeURIComponent(location.hash.slice(1)) || "").trim().toUpperCase();
+      txt = (q.get("texto") || "").trim().slice(0, 120);
+    } catch (e) { return; }
+    if (!cod) return;
+    const m = porCodigo[cod];
+    if (m) {
+      seleccionar(m, true);
+      if (txt) {
+        const dt = document.createElement("dt"); dt.textContent = "En la app";
+        const dd = document.createElement("dd"); dd.textContent = txt;
+        fDatos.prepend(dt, dd);
+      }
+    } else {
+      document.getElementById("vPlanta").click();
+      mensaje(cod, [["Aviso", "Esa ubicación no está en la bodega"], ["En la app", txt || "—"]]);
+    }
+  })();
+
+  // ---------------------------------------------------------------- bucle
+  function ajustar() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", ajustar);
+  ajustar();
+  (function cuadro() {
+    if (vuelo) {
+      vuelo.k = Math.min(1, vuelo.k + 0.04);
+      const t = 1 - Math.pow(1 - vuelo.k, 3);
+      camera.position.lerpVectors(vuelo.p0, vuelo.p1, t);
+      controls.target.lerpVectors(vuelo.t0, vuelo.t1, t);
+      if (vuelo.k >= 1) vuelo = null;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    requestAnimationFrame(cuadro);
+  })();
+})();
+</script>
